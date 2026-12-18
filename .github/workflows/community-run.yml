@@ -26,14 +26,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Node catalog and examples
+      - name: Node catalog summary and examples
         run: |
-          dotnet run --project src/Bytex.Cli -- documents catalog > /tmp/catalog.txt
-          wc -l /tmp/catalog.txt
-          cat /tmp/catalog.txt
+          dotnet run --project src/Bytex.Cli -- documents catalog > /tmp/catalog.json
+          python3 - <<'PY'
+          import json
+          data=json.load(open('/tmp/catalog.json'))
+          for t in data['types']:
+              ins=','.join(i['name']+':'+i['kind']+('*' if i.get('required') else '') for i in t.get('inputs',[]))
+              outs=','.join(o['name']+':'+o['kind'] for o in t.get('outputs',[]))
+              params=','.join(p['name']+':'+p['type']+('='+str(p['default']) if 'default' in p else '')+('*' if p.get('required') else '')+('['+'|'.join(c['value'] for c in p.get('choices',[]))+']' if p.get('choices') else '') for p in t.get('params',[]))
+              print(f"TYPE {t['type']} | in: {ins} | out: {outs} | params: {params}")
+          PY
           dotnet run --project src/Bytex.Cli -- documents examples --out /tmp/documents
-          ls -la /tmp/documents
-          for f in /tmp/documents/*.json; do echo "=== $f ==="; cat "$f"; done
+          ls /tmp/documents
+          for f in /tmp/documents/*.json; do echo "=== $f ==="; cat "$f"; echo; done
       - name: Validate, backtest synthetic, commit result
         if: ${{ inputs.dir != '' }}
         run: |
