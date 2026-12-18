@@ -1,0 +1,55 @@
+name: Community strategy run
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to run
+        required: true
+        default: feat/community-strategy-dreamberry-ibrahim
+      dir:
+        description: Strategy directory (empty = catalog only)
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      DIR: ${{ inputs.dir }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Node catalog and examples
+        run: |
+          dotnet run --project src/Bytex.Cli -- documents catalog > /tmp/catalog.txt
+          wc -l /tmp/catalog.txt
+          cat /tmp/catalog.txt
+          dotnet run --project src/Bytex.Cli -- documents examples --out /tmp/documents
+          ls -la /tmp/documents
+          for f in /tmp/documents/*.json; do echo "=== $f ==="; cat "$f"; done
+      - name: Validate, backtest synthetic, commit result
+        if: ${{ inputs.dir != '' }}
+        run: |
+          set -eux
+          dotnet run --project src/Bytex.Cli -- documents validate --document "$DIR/strategy.json"
+          dotnet run --project examples/Bytex.Examples -- write-sample-catalog "$DIR/catalog" 5000
+          dotnet run --project src/Bytex.Cli -- documents validate --document "$DIR/strategy.json" --catalog "$DIR/catalog"
+          dotnet run --project src/Bytex.Cli -- backtest --config "$DIR/backtest.json" --output ./reports
+          find reports -type f | sort
+          RESULT=$(find reports -name result.json | head -n 1)
+          test -n "$RESULT"
+          cat "$RESULT"
+          cp "$RESULT" "$DIR/result.json"
+          rm -rf "$DIR/catalog" reports
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$DIR/result.json"
+          git diff --cached --quiet || git commit -m "chore(community): add synthetic backtest result"
+          git push origin "HEAD:$BRANCH"
